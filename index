@@ -1,0 +1,730 @@
+import { useState, useEffect } from "react";
+
+const SK = "tbiz_v2";
+const MONTHS = ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
+const DAYS = ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
+const today = new Date();
+const todayStr = today.toISOString().split("T")[0];
+
+const fmtN = n => new Intl.NumberFormat("ru").format(Math.round(n));
+const fmt = n => fmtN(n) + " ₸";
+
+const INIT = {
+  transactions: [
+    {id:1,date:"2026-06-01",type:"income",cat:"Туры",amount:250000,desc:"Тур Турция — 3 клиента"},
+    {id:2,date:"2026-06-05",type:"expense",cat:"Аренда",amount:80000,desc:"Аренда офиса июнь"},
+    {id:3,date:"2026-06-10",type:"expense",cat:"Маркетинг",amount:30000,desc:"Реклама Instagram"},
+    {id:4,date:"2026-06-15",type:"income",cat:"Туры",amount:180000,desc:"Тур ОАЭ — 2 клиента"},
+  ],
+  goals: [
+    {id:1,title:"Выручка Q3",target:2000000,current:430000,unit:"₸",period:"Q3 2026"},
+    {id:2,title:"Клиентов Q3",target:50,current:12,unit:"чел",period:"Q3 2026"},
+    {id:3,title:"Средний чек",target:150000,current:107500,unit:"₸",period:"Q3 2026"},
+  ],
+  risks: [
+    {id:1,title:"Сезонность спроса",prob:4,impact:4,action:"Диверсификация направлений, корп. клиенты",status:"active"},
+    {id:2,title:"Невыполнение KPI франшизы",prob:2,impact:5,action:"Еженедельный мониторинг KPI",status:"active"},
+    {id:3,title:"Уход ключевого сотрудника",prob:3,impact:3,action:"Документирование процессов",status:"active"},
+    {id:4,title:"Колебания курса валют",prob:4,impact:3,action:"Работа с фиксированными ценами",status:"active"},
+  ],
+  payments: [
+    {id:1,title:"Роялти франшизы",amount:50000,due:"2026-07-01",freq:"monthly",status:"pending",cat:"Франшиза"},
+    {id:2,title:"Аренда офиса",amount:80000,due:"2026-07-01",freq:"monthly",status:"pending",cat:"Операции"},
+    {id:3,title:"Зарплата",amount:200000,due:"2026-06-25",freq:"monthly",status:"pending",cat:"HR"},
+    {id:4,title:"CRM подписка",amount:15000,due:"2026-07-15",freq:"monthly",status:"paid",cat:"ПО"},
+    {id:5,title:"Годовой взнос франшизы",amount:500000,due:"2027-01-01",freq:"annual",status:"pending",cat:"Франшиза"},
+  ],
+  tasks: [
+    {id:1,title:"Встреча с поставщиком туров",date:"2026-06-22",priority:"high",done:false,cat:"Партнеры"},
+    {id:2,title:"Отчет для франшизера",date:"2026-06-25",priority:"high",done:false,cat:"Франшиза"},
+    {id:3,title:"Запуск рекламной кампании",date:"2026-06-23",priority:"medium",done:false,cat:"Маркетинг"},
+    {id:4,title:"Онбординг менеджера",date:"2026-06-24",priority:"medium",done:false,cat:"HR"},
+    {id:5,title:"Финансовый ревью за июнь",date:"2026-06-30",priority:"high",done:false,cat:"Финансы"},
+  ],
+};
+
+const riskScore = r => r.prob * r.impact;
+const riskColor = s => s>=16?"#ef4444":s>=9?"#f97316":s>=4?"#eab308":"#22c55e";
+const riskLabel = s => s>=16?"Критический":s>=9?"Высокий":s>=4?"Средний":"Низкий";
+const pColor = p => p==="high"?"#ef4444":p==="medium"?"#f97316":"#22c55e";
+const pLabel = p => p==="high"?"Высокий":p==="medium"?"Средний":"Низкий";
+const freqLabel = f => ({monthly:"Ежемесячно",quarterly:"Квартально",annual:"Ежегодно","one-time":"Разово"}[f]||f);
+
+function Bar({pct,color="#3b82f6"}) {
+  return (
+    <div style={{height:8,borderRadius:4,background:"#334155",overflow:"hidden"}}>
+      <div style={{height:"100%",width:`${Math.min(pct,100)}%`,background:color,borderRadius:4,transition:"width 0.4s"}}/>
+    </div>
+  );
+}
+
+function Badge({children, color}) {
+  return <span style={{display:"inline-block",padding:"2px 8px",borderRadius:20,fontSize:11,fontWeight:600,background:`${color}25`,color}}>{children}</span>;
+}
+
+function KPI({label,value,sub,color}) {
+  return (
+    <div style={{background:"#1e293b",borderRadius:12,padding:18,borderTop:"1px solid #334155",borderRight:"1px solid #334155",borderBottom:"1px solid #334155",borderLeft:`4px solid ${color}`}}>
+      <div style={{fontSize:11,color:"#64748b",textTransform:"uppercase",letterSpacing:0.8}}>{label}</div>
+      <div style={{fontSize:24,fontWeight:700,color,margin:"8px 0 4px"}}>{value}</div>
+      {sub && <div style={{fontSize:12,color:"#64748b"}}>{sub}</div>}
+    </div>
+  );
+}
+
+const S = {
+  app:{fontFamily:"'Inter',system-ui,sans-serif",background:"#0f172a",minHeight:"100vh",color:"#e2e8f0",display:"flex"},
+  nav:{width:185,background:"#1e293b",minHeight:"100vh",padding:"18px 0",flexShrink:0},
+  main:{flex:1,padding:"22px",minWidth:0,overflowX:"auto"},
+  h1:{fontSize:20,fontWeight:700,color:"#f1f5f9",margin:"0 0 18px"},
+  h2:{fontSize:15,fontWeight:600,color:"#e2e8f0",margin:"0 0 12px"},
+  card:{background:"#1e293b",borderRadius:12,padding:18,border:"1px solid #334155",marginBottom:14},
+  grid:(n,gap=13)=>({display:"grid",gridTemplateColumns:`repeat(${n},1fr)`,gap,marginBottom:14}),
+  inp:{background:"#0f172a",border:"1px solid #334155",borderRadius:8,padding:"8px 12px",color:"#e2e8f0",fontSize:13,width:"100%",boxSizing:"border-box",outline:"none"},
+  sel:{background:"#0f172a",border:"1px solid #334155",borderRadius:8,padding:"8px 12px",color:"#e2e8f0",fontSize:13,width:"100%",outline:"none"},
+  btn:(c="#3b82f6",p="8px 14px")=>({background:c,color:"#fff",border:"none",borderRadius:8,padding:p,fontSize:13,fontWeight:600,cursor:"pointer"}),
+  lbl:{fontSize:11,color:"#94a3b8",marginBottom:4},
+  navBtn:(a)=>({display:"flex",alignItems:"center",gap:9,width:"100%",padding:"10px 14px",background:a?"#3b82f6":"transparent",color:a?"#fff":"#94a3b8",border:"none",cursor:"pointer",fontSize:13,fontWeight:a?600:400,textAlign:"left",borderRadius:a?"0 8px 8px 0":0,marginBottom:2,transition:"background 0.15s"}),
+};
+
+export default function App() {
+  const [tab, setTab] = useState("dashboard");
+  const [d, setD] = useState(INIT);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    (async()=>{
+      try{const r=await window.storage.get(SK);if(r)setD(JSON.parse(r.value));}catch{}
+      setReady(true);
+    })();
+  },[]);
+
+  const save = nd => { setD(nd); window.storage.set(SK,JSON.stringify(nd)).catch(()=>{}); };
+
+  if (!ready) return <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",color:"#64748b",background:"#0f172a",fontSize:14}}>Загрузка...</div>;
+
+  const income = d.transactions.filter(t=>t.type==="income").reduce((s,t)=>s+t.amount,0);
+  const expense = d.transactions.filter(t=>t.type==="expense").reduce((s,t)=>s+t.amount,0);
+  const profit = income - expense;
+
+  const tabs = [
+    {id:"dashboard",label:"Дашборд",icon:"📊"},
+    {id:"finance",label:"Финансы",icon:"💰"},
+    {id:"strategy",label:"Стратегия",icon:"🎯"},
+    {id:"risks",label:"Риски",icon:"⚠️"},
+    {id:"payments",label:"Платежи",icon:"💳"},
+    {id:"tasks",label:"Задачи",icon:"📅"},
+  ];
+
+  const props = {d, save, income, expense, profit, setTab};
+
+  return (
+    <div style={S.app}>
+      <nav style={S.nav}>
+        <div style={{padding:"0 14px 18px",borderBottom:"1px solid #334155",marginBottom:8}}>
+          <div style={{fontSize:15,fontWeight:700,color:"#f1f5f9"}}>✈️ TravelBiz</div>
+          <div style={{fontSize:11,color:"#475569",marginTop:3}}>Управление бизнесом</div>
+        </div>
+        {tabs.map(t=>(
+          <button key={t.id} style={S.navBtn(tab===t.id)} onClick={()=>setTab(t.id)}>
+            <span>{t.icon}</span><span>{t.label}</span>
+          </button>
+        ))}
+        <div style={{padding:"18px 14px 0",borderTop:"1px solid #334155",marginTop:14}}>
+          <div style={{fontSize:11,color:"#475569"}}>🇰🇿 Алматы, Казахстан</div>
+          <div style={{fontSize:11,color:"#475569",marginTop:2}}>Франшиза турагентства</div>
+        </div>
+      </nav>
+      <main style={S.main}>
+        {tab==="dashboard" && <DashTab {...props}/>}
+        {tab==="finance"   && <FinanceTab {...props}/>}
+        {tab==="strategy"  && <StrategyTab {...props}/>}
+        {tab==="risks"     && <RisksTab {...props}/>}
+        {tab==="payments"  && <PaymentsTab {...props}/>}
+        {tab==="tasks"     && <TasksTab {...props}/>}
+      </main>
+    </div>
+  );
+}
+
+// ── Dashboard ─────────────────────────────────────────────────
+function DashTab({d, income, expense, profit, setTab}) {
+  const pending = d.payments.filter(p=>p.status==="pending");
+  const pendingSum = pending.reduce((s,p)=>s+p.amount,0);
+  const highRisks = d.risks.filter(r=>riskScore(r)>=9&&r.status==="active");
+  const activeTasks = d.tasks.filter(t=>!t.done);
+
+  return (
+    <div>
+      <h1 style={S.h1}>📊 Дашборд</h1>
+      <div style={S.grid(4)}>
+        <KPI label="Доходы (Июнь)" value={fmt(income)} color="#22c55e" sub={`${d.transactions.filter(t=>t.type==="income").length} операций`}/>
+        <KPI label="Расходы (Июнь)" value={fmt(expense)} color="#ef4444" sub={`${d.transactions.filter(t=>t.type==="expense").length} операций`}/>
+        <KPI label="Прибыль (Июнь)" value={fmt(profit)} color={profit>=0?"#3b82f6":"#f97316"} sub={profit>=0?"▲ Положительная":"▼ Убыток"}/>
+        <KPI label="К оплате" value={fmt(pendingSum)} color="#a855f7" sub={`${pending.length} платежей`}/>
+      </div>
+
+      <div style={S.grid(2)}>
+        <div style={S.card}>
+          <div style={S.h2}>🎯 Прогресс целей</div>
+          {d.goals.map(g=>{
+            const pct=Math.round(g.current/g.target*100);
+            const c=pct<30?"#ef4444":pct<70?"#f97316":"#22c55e";
+            return (
+              <div key={g.id} style={{marginBottom:14}}>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                  <span style={{fontSize:13}}>{g.title}</span>
+                  <span style={{fontSize:12,color:c,fontWeight:600}}>{pct}%</span>
+                </div>
+                <Bar pct={pct} color={c}/>
+                <div style={{fontSize:11,color:"#64748b",marginTop:3}}>
+                  {g.unit==="₸"?fmt(g.current):fmtN(g.current)} / {g.unit==="₸"?fmt(g.target):`${fmtN(g.target)} ${g.unit}`} · {g.period}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div>
+          <div style={S.card}>
+            <div style={S.h2}>📅 Активных задач: {activeTasks.length}</div>
+            {activeTasks.slice(0,4).map(t=>(
+              <div key={t.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"6px 0",borderBottom:"1px solid #334155"}}>
+                <span style={{fontSize:13}}>{t.title}</span>
+                <div style={{display:"flex",gap:6,alignItems:"center",flexShrink:0}}>
+                  <Badge color={pColor(t.priority)}>{pLabel(t.priority)}</Badge>
+                  <span style={{fontSize:11,color:"#64748b"}}>{new Date(t.date).toLocaleDateString("ru-RU",{day:"numeric",month:"short"})}</span>
+                </div>
+              </div>
+            ))}
+            {activeTasks.length===0&&<div style={{color:"#22c55e",fontSize:13}}>Все задачи выполнены 🎉</div>}
+          </div>
+          <div style={S.card}>
+            <div style={S.h2}>⚠️ Риски требующие внимания</div>
+            {highRisks.length===0&&<div style={{color:"#22c55e",fontSize:13}}>Нет критических рисков ✅</div>}
+            {highRisks.map(r=>{
+              const s=riskScore(r);
+              return (
+                <div key={r.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"6px 0",borderBottom:"1px solid #334155"}}>
+                  <span style={{fontSize:13}}>{r.title}</span>
+                  <Badge color={riskColor(s)}>{riskLabel(s)}</Badge>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      <div style={S.card}>
+        <div style={S.h2}>💰 Последние транзакции</div>
+        {d.transactions.slice().reverse().slice(0,5).map(t=>(
+          <div key={t.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 0",borderBottom:"1px solid #334155"}}>
+            <div>
+              <div style={{fontSize:13}}>{t.desc}</div>
+              <div style={{fontSize:11,color:"#64748b"}}>{t.cat} · {new Date(t.date).toLocaleDateString("ru-RU",{day:"numeric",month:"short",year:"numeric"})}</div>
+            </div>
+            <span style={{fontSize:15,fontWeight:700,color:t.type==="income"?"#22c55e":"#ef4444"}}>
+              {t.type==="income"?"+":"-"}{fmt(t.amount)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── Finance ───────────────────────────────────────────────────
+function FinanceTab({d, save, income, expense, profit}) {
+  const [form, setForm] = useState({type:"income",cat:"Туры",amount:"",desc:"",date:todayStr});
+  const [filter, setFilter] = useState("all");
+  const f = k => v => setForm(p=>({...p,[k]:v}));
+  const cats = form.type==="income"?["Туры","Агентские","Корпоративные","Прочее"]:["Аренда","Зарплата","Маркетинг","Франшиза","ПО","Налоги","Прочее"];
+
+  const add = () => {
+    if(!form.amount||!form.desc) return;
+    save({...d, transactions:[...d.transactions,{id:Date.now(),...form,amount:+form.amount}]});
+    setForm(p=>({...p,amount:"",desc:""}));
+  };
+  const del = id => save({...d, transactions:d.transactions.filter(t=>t.id!==id)});
+  const shown = (filter==="all"?d.transactions:d.transactions.filter(t=>t.type===filter)).slice().reverse();
+
+  return (
+    <div>
+      <h1 style={S.h1}>💰 Финансы</h1>
+      <div style={S.grid(3)}>
+        <KPI label="Доходы" value={fmt(income)} color="#22c55e"/>
+        <KPI label="Расходы" value={fmt(expense)} color="#ef4444"/>
+        <KPI label="Чистая прибыль" value={fmt(profit)} color={profit>=0?"#3b82f6":"#f97316"}/>
+      </div>
+      <div style={S.grid(2)}>
+        <div style={S.card}>
+          <div style={S.h2}>➕ Добавить транзакцию</div>
+          <div style={{marginBottom:8}}>
+            <div style={S.lbl}>Тип</div>
+            <select style={S.sel} value={form.type} onChange={e=>{const v=e.target.value;setForm(p=>({...p,type:v,cat:v==="income"?"Туры":"Аренда"}));}}>
+              <option value="income">💚 Доход</option>
+              <option value="expense">🔴 Расход</option>
+            </select>
+          </div>
+          <div style={{marginBottom:8}}>
+            <div style={S.lbl}>Категория</div>
+            <select style={S.sel} value={form.cat} onChange={e=>f("cat")(e.target.value)}>
+              {cats.map(c=><option key={c}>{c}</option>)}
+            </select>
+          </div>
+          <div style={{marginBottom:8}}>
+            <div style={S.lbl}>Сумма (₸)</div>
+            <input style={S.inp} type="number" placeholder="0" value={form.amount} onChange={e=>f("amount")(e.target.value)}/>
+          </div>
+          <div style={{marginBottom:8}}>
+            <div style={S.lbl}>Описание</div>
+            <input style={S.inp} placeholder="Описание..." value={form.desc} onChange={e=>f("desc")(e.target.value)}/>
+          </div>
+          <div style={{marginBottom:14}}>
+            <div style={S.lbl}>Дата</div>
+            <input style={S.inp} type="date" value={form.date} onChange={e=>f("date")(e.target.value)}/>
+          </div>
+          <button style={S.btn()} onClick={add}>Добавить транзакцию</button>
+        </div>
+        <div style={S.card}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+            <div style={S.h2}>Транзакции</div>
+            <select style={{...S.sel,width:"auto"}} value={filter} onChange={e=>setFilter(e.target.value)}>
+              <option value="all">Все</option>
+              <option value="income">Доходы</option>
+              <option value="expense">Расходы</option>
+            </select>
+          </div>
+          <div style={{maxHeight:380,overflowY:"auto"}}>
+            {shown.map(t=>(
+              <div key={t.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 0",borderBottom:"1px solid #334155"}}>
+                <div>
+                  <div style={{fontSize:13}}>{t.desc}</div>
+                  <div style={{fontSize:11,color:"#64748b"}}>{t.cat} · {new Date(t.date).toLocaleDateString("ru-RU",{day:"numeric",month:"short",year:"numeric"})}</div>
+                </div>
+                <div style={{display:"flex",gap:8,alignItems:"center",flexShrink:0}}>
+                  <span style={{fontSize:14,fontWeight:700,color:t.type==="income"?"#22c55e":"#ef4444"}}>
+                    {t.type==="income"?"+":"-"}{fmt(t.amount)}
+                  </span>
+                  <button onClick={()=>del(t.id)} style={{background:"none",border:"none",color:"#475569",cursor:"pointer",fontSize:15}}>✕</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Strategy ──────────────────────────────────────────────────
+function StrategyTab({d, save}) {
+  const [form, setForm] = useState({title:"",target:"",current:"",unit:"₸",period:"Q3 2026"});
+  const f = k => v => setForm(p=>({...p,[k]:v}));
+
+  const add = () => {
+    if(!form.title||!form.target) return;
+    save({...d, goals:[...d.goals,{id:Date.now(),...form,target:+form.target,current:+form.current||0}]});
+    setForm({title:"",target:"",current:"",unit:"₸",period:"Q3 2026"});
+  };
+  const upd = (id,val) => save({...d, goals:d.goals.map(g=>g.id===id?{...g,current:+val}:g)});
+  const del = id => save({...d, goals:d.goals.filter(g=>g.id!==id)});
+
+  return (
+    <div>
+      <h1 style={S.h1}>🎯 Стратегия и рост</h1>
+      <div style={S.grid(3)}>
+        {d.goals.map(g=>{
+          const pct=Math.round(g.current/g.target*100);
+          const c=pct<30?"#ef4444":pct<70?"#f97316":"#22c55e";
+          return (
+            <div key={g.id} style={S.card}>
+              <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                <span style={{fontSize:14,fontWeight:600}}>{g.title}</span>
+                <button onClick={()=>del(g.id)} style={{background:"none",border:"none",color:"#475569",cursor:"pointer"}}>✕</button>
+              </div>
+              <div style={{fontSize:11,color:"#64748b",marginBottom:10}}>{g.period}</div>
+              <div style={{fontSize:32,fontWeight:700,color:c,marginBottom:8}}>{pct}%</div>
+              <Bar pct={pct} color={c}/>
+              <div style={{fontSize:12,color:"#94a3b8",margin:"8px 0 10px"}}>
+                {g.unit==="₸"?fmt(g.current):`${fmtN(g.current)} ${g.unit}`} из {g.unit==="₸"?fmt(g.target):`${fmtN(g.target)} ${g.unit}`}
+              </div>
+              <div style={S.lbl}>Обновить текущее</div>
+              <input style={S.inp} type="number" defaultValue={g.current} onBlur={e=>upd(g.id,e.target.value)}/>
+            </div>
+          );
+        })}
+      </div>
+      <div style={S.card}>
+        <div style={S.h2}>➕ Добавить цель</div>
+        <div style={S.grid(4)}>
+          <div>
+            <div style={S.lbl}>Название</div>
+            <input style={S.inp} placeholder="Выручка Q4..." value={form.title} onChange={e=>f("title")(e.target.value)}/>
+          </div>
+          <div>
+            <div style={S.lbl}>Целевое значение</div>
+            <input style={S.inp} type="number" placeholder="1000000" value={form.target} onChange={e=>f("target")(e.target.value)}/>
+          </div>
+          <div>
+            <div style={S.lbl}>Единица измерения</div>
+            <select style={S.sel} value={form.unit} onChange={e=>f("unit")(e.target.value)}>
+              <option value="₸">₸ (тенге)</option>
+              <option value="чел">чел</option>
+              <option value="шт">шт</option>
+              <option value="%">%</option>
+            </select>
+          </div>
+          <div>
+            <div style={S.lbl}>Период</div>
+            <select style={S.sel} value={form.period} onChange={e=>f("period")(e.target.value)}>
+              {["Q3 2026","Q4 2026","Q1 2027","Q2 2027"].map(p=><option key={p}>{p}</option>)}
+            </select>
+          </div>
+        </div>
+        <button style={{...S.btn(),marginTop:10}} onClick={add}>Добавить цель</button>
+      </div>
+    </div>
+  );
+}
+
+// ── Risks ─────────────────────────────────────────────────────
+function RisksTab({d, save}) {
+  const [form, setForm] = useState({title:"",prob:3,impact:3,action:""});
+  const f = k => v => setForm(p=>({...p,[k]:v}));
+
+  const add = () => {
+    if(!form.title) return;
+    save({...d, risks:[...d.risks,{id:Date.now(),...form,prob:+form.prob,impact:+form.impact,status:"active"}]});
+    setForm({title:"",prob:3,impact:3,action:""});
+  };
+  const toggle = id => save({...d, risks:d.risks.map(r=>r.id===id?{...r,status:r.status==="active"?"mitigated":"active"}:r)});
+  const del = id => save({...d, risks:d.risks.filter(r=>r.id!==id)});
+
+  const active = d.risks.filter(r=>r.status==="active").sort((a,b)=>riskScore(b)-riskScore(a));
+  const mitig = d.risks.filter(r=>r.status==="mitigated");
+  const previewScore = form.prob * form.impact;
+
+  return (
+    <div>
+      <h1 style={S.h1}>⚠️ Управление рисками</h1>
+      <div style={S.grid(4)}>
+        <KPI label="Активных рисков" value={active.length} color="#3b82f6"/>
+        <KPI label="Критические" value={active.filter(r=>riskScore(r)>=16).length} color="#ef4444"/>
+        <KPI label="Высокие" value={active.filter(r=>riskScore(r)>=9&&riskScore(r)<16).length} color="#f97316"/>
+        <KPI label="Смягчённые" value={mitig.length} color="#22c55e"/>
+      </div>
+
+      {active.map(r=>{
+        const s=riskScore(r);
+        return (
+          <div key={r.id} style={{...S.card,borderLeft:`4px solid ${riskColor(s)}`}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10}}>
+              <div style={{flex:1}}>
+                <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
+                  <span style={{fontSize:14,fontWeight:600}}>{r.title}</span>
+                  <Badge color={riskColor(s)}>{riskLabel(s)} · {s}/25</Badge>
+                </div>
+                <div style={{fontSize:12,color:"#94a3b8",marginBottom:4}}>Вероятность: {r.prob}/5 · Влияние: {r.impact}/5</div>
+                <div style={{fontSize:12,color:"#64748b"}}>🛡 {r.action}</div>
+              </div>
+              <div style={{display:"flex",gap:6,flexShrink:0}}>
+                <button style={S.btn("#22c55e","7px 12px")} onClick={()=>toggle(r.id)}>✓ Смягчён</button>
+                <button style={S.btn("#ef4444","7px 10px")} onClick={()=>del(r.id)}>✕</button>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+
+      {mitig.length>0&&(
+        <div style={{...S.card,opacity:0.65}}>
+          <div style={S.h2}>✅ Смягчённые риски</div>
+          {mitig.map(r=>(
+            <div key={r.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"6px 0",borderBottom:"1px solid #334155"}}>
+              <span style={{fontSize:13,textDecoration:"line-through",color:"#64748b"}}>{r.title}</span>
+              <button style={S.btn("#334155","5px 10px")} onClick={()=>toggle(r.id)}>Вернуть</button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div style={S.card}>
+        <div style={S.h2}>➕ Добавить риск</div>
+        <div style={{marginBottom:10}}>
+          <div style={S.lbl}>Название риска</div>
+          <input style={S.inp} placeholder="Описание риска..." value={form.title} onChange={e=>f("title")(e.target.value)}/>
+        </div>
+        <div style={S.grid(2)}>
+          <div>
+            <div style={S.lbl}>Вероятность (1–5): {form.prob}</div>
+            <input type="range" min="1" max="5" value={form.prob} onChange={e=>f("prob")(e.target.value)} style={{width:"100%",accentColor:"#3b82f6"}}/>
+          </div>
+          <div>
+            <div style={S.lbl}>Влияние (1–5): {form.impact}</div>
+            <input type="range" min="1" max="5" value={form.impact} onChange={e=>f("impact")(e.target.value)} style={{width:"100%",accentColor:"#3b82f6"}}/>
+          </div>
+        </div>
+        <div style={{marginBottom:10}}>
+          <div style={S.lbl}>План митигации</div>
+          <input style={S.inp} placeholder="Что делаем для снижения риска..." value={form.action} onChange={e=>f("action")(e.target.value)}/>
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:12}}>
+          <button style={S.btn()} onClick={add}>Добавить риск</button>
+          <Badge color={riskColor(previewScore)}>Оценка: {previewScore} — {riskLabel(previewScore)}</Badge>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Payments ──────────────────────────────────────────────────
+function PaymentsTab({d, save}) {
+  const [form, setForm] = useState({title:"",amount:"",due:todayStr,freq:"monthly",cat:"Операции"});
+  const f = k => v => setForm(p=>({...p,[k]:v}));
+
+  const add = () => {
+    if(!form.title||!form.amount) return;
+    save({...d, payments:[...d.payments,{id:Date.now(),...form,amount:+form.amount,status:"pending"}]});
+    setForm(p=>({...p,title:"",amount:""}));
+  };
+  const markPaid = id => save({...d, payments:d.payments.map(p=>p.id===id?{...p,status:"paid"}:p)});
+  const unmark = id => save({...d, payments:d.payments.map(p=>p.id===id?{...p,status:"pending"}:p)});
+  const del = id => save({...d, payments:d.payments.filter(p=>p.id!==id)});
+
+  const pending = d.payments.filter(p=>p.status==="pending").sort((a,b)=>new Date(a.due)-new Date(b.due));
+  const paid = d.payments.filter(p=>p.status==="paid");
+  const pendingSum = pending.reduce((s,p)=>s+p.amount,0);
+  const overdue = pending.filter(p=>new Date(p.due)<today);
+  const isOvr = due => new Date(due)<today;
+
+  return (
+    <div>
+      <h1 style={S.h1}>💳 Трекер платежей</h1>
+      <div style={S.grid(3)}>
+        <KPI label="К оплате" value={fmt(pendingSum)} color="#f97316" sub={`${pending.length} платежей`}/>
+        <KPI label="Просрочено" value={overdue.length} color="#ef4444" sub={overdue.length>0?"⚠️ Требует внимания":"✅ Всё в порядке"}/>
+        <KPI label="Оплачено" value={paid.length} color="#22c55e" sub="платежей"/>
+      </div>
+
+      <div style={S.card}>
+        <div style={S.h2}>⏳ Ожидающие оплаты</div>
+        {pending.length===0&&<div style={{color:"#22c55e",fontSize:13}}>Все платежи оплачены! 🎉</div>}
+        {pending.map(p=>{
+          const ovr=isOvr(p.due);
+          return (
+            <div key={p.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 0",borderBottom:"1px solid #334155"}}>
+              <div>
+                <div style={{fontSize:13,fontWeight:500}}>{p.title}</div>
+                <div style={{display:"flex",gap:6,alignItems:"center",marginTop:4,flexWrap:"wrap"}}>
+                  <Badge color="#64748b">{p.cat}</Badge>
+                  <Badge color={ovr?"#ef4444":"#60a5fa"}>{ovr?"⚠️ Просрочен ":"До "}{new Date(p.due).toLocaleDateString("ru-RU",{day:"numeric",month:"short",year:"numeric"})}</Badge>
+                  <span style={{fontSize:11,color:"#64748b"}}>{freqLabel(p.freq)}</span>
+                </div>
+              </div>
+              <div style={{display:"flex",gap:6,alignItems:"center",flexShrink:0,marginLeft:10}}>
+                <span style={{fontSize:15,fontWeight:700,color:ovr?"#ef4444":"#e2e8f0"}}>{fmt(p.amount)}</span>
+                <button style={S.btn("#22c55e","7px 12px")} onClick={()=>markPaid(p.id)}>✓ Оплатить</button>
+                <button onClick={()=>del(p.id)} style={{background:"none",border:"none",color:"#475569",cursor:"pointer",fontSize:15}}>✕</button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {paid.length>0&&(
+        <div style={{...S.card,opacity:0.65}}>
+          <div style={S.h2}>✅ Оплаченные</div>
+          {paid.map(p=>(
+            <div key={p.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"7px 0",borderBottom:"1px solid #334155"}}>
+              <div>
+                <span style={{fontSize:13,color:"#64748b"}}>{p.title}</span>
+                <Badge color="#22c55e" style={{marginLeft:8}}>Оплачен</Badge>
+              </div>
+              <div style={{display:"flex",gap:8,alignItems:"center"}}>
+                <span style={{fontSize:13,color:"#64748b"}}>{fmt(p.amount)}</span>
+                <button style={S.btn("#334155","5px 10px")} onClick={()=>unmark(p.id)}>Отменить</button>
+                <button onClick={()=>del(p.id)} style={{background:"none",border:"none",color:"#475569",cursor:"pointer",fontSize:15}}>✕</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div style={S.card}>
+        <div style={S.h2}>➕ Добавить платёж</div>
+        <div style={S.grid(2)}>
+          <div>
+            <div style={S.lbl}>Название</div>
+            <input style={S.inp} placeholder="Роялти, аренда..." value={form.title} onChange={e=>f("title")(e.target.value)}/>
+          </div>
+          <div>
+            <div style={S.lbl}>Сумма (₸)</div>
+            <input style={S.inp} type="number" placeholder="0" value={form.amount} onChange={e=>f("amount")(e.target.value)}/>
+          </div>
+          <div>
+            <div style={S.lbl}>Дата оплаты</div>
+            <input style={S.inp} type="date" value={form.due} onChange={e=>f("due")(e.target.value)}/>
+          </div>
+          <div>
+            <div style={S.lbl}>Периодичность</div>
+            <select style={S.sel} value={form.freq} onChange={e=>f("freq")(e.target.value)}>
+              <option value="monthly">Ежемесячно</option>
+              <option value="quarterly">Квартально</option>
+              <option value="annual">Ежегодно</option>
+              <option value="one-time">Единоразово</option>
+            </select>
+          </div>
+          <div>
+            <div style={S.lbl}>Категория</div>
+            <select style={S.sel} value={form.cat} onChange={e=>f("cat")(e.target.value)}>
+              {["Франшиза","Операции","HR","ПО","Маркетинг","Налоги","Прочее"].map(c=><option key={c}>{c}</option>)}
+            </select>
+          </div>
+        </div>
+        <button style={{...S.btn(),marginTop:10}} onClick={add}>Добавить платёж</button>
+      </div>
+    </div>
+  );
+}
+
+// ── Tasks ─────────────────────────────────────────────────────
+function TasksTab({d, save}) {
+  const [calDate, setCalDate] = useState(new Date());
+  const [form, setForm] = useState({title:"",date:todayStr,priority:"medium",cat:"Операции"});
+  const [selDate, setSelDate] = useState(null);
+  const f = k => v => setForm(p=>({...p,[k]:v}));
+
+  const add = () => {
+    if(!form.title) return;
+    save({...d, tasks:[...d.tasks,{id:Date.now(),...form,done:false}]});
+    setForm(p=>({...p,title:""}));
+  };
+  const toggle = id => save({...d, tasks:d.tasks.map(t=>t.id===id?{...t,done:!t.done}:t)});
+  const del = id => save({...d, tasks:d.tasks.filter(t=>t.id!==id)});
+
+  const yr=calDate.getFullYear(), mo=calDate.getMonth();
+  const firstDow = new Date(yr,mo,1).getDay();
+  const startDow = firstDow===0?6:firstDow-1;
+  const daysInMo = new Date(yr,mo+1,0).getDate();
+
+  const dsFor = day => `${yr}-${String(mo+1).padStart(2,"0")}-${String(day).padStart(2,"0")}`;
+  const tasksOn = ds => d.tasks.filter(t=>t.date===ds);
+  const listTasks = selDate ? d.tasks.filter(t=>t.date===selDate) : d.tasks.filter(t=>!t.done);
+  const listLabel = selDate ? `Задачи на ${new Date(selDate).toLocaleDateString("ru-RU",{day:"numeric",month:"long"})}` : "⏳ Активные задачи";
+
+  return (
+    <div>
+      <h1 style={S.h1}>📅 Задачи и календарь</h1>
+      <div style={S.grid(2)}>
+        {/* Calendar */}
+        <div style={S.card}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+            <button style={S.btn("#334155","5px 10px")} onClick={()=>setCalDate(new Date(yr,mo-1,1))}>←</button>
+            <span style={{fontSize:15,fontWeight:600}}>{MONTHS[mo]} {yr}</span>
+            <button style={S.btn("#334155","5px 10px")} onClick={()=>setCalDate(new Date(yr,mo+1,1))}>→</button>
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:2,textAlign:"center",marginBottom:6}}>
+            {DAYS.map(d=><div key={d} style={{fontSize:11,color:"#64748b",padding:"3px 0"}}>{d}</div>)}
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:2}}>
+            {Array(startDow).fill(null).map((_,i)=><div key={`e${i}`}/>)}
+            {Array(daysInMo).fill(null).map((_,i)=>{
+              const day=i+1, ds=dsFor(day);
+              const tasks=tasksOn(ds);
+              const isToday=ds===todayStr;
+              const isSel=ds===selDate;
+              return (
+                <div key={day} onClick={()=>setSelDate(isSel?null:ds)}
+                  style={{padding:"5px 2px",borderRadius:6,textAlign:"center",cursor:"pointer",
+                    background:isSel?"#3b82f6":isToday?"rgba(59,130,246,0.15)":"transparent",
+                    border:isToday&&!isSel?"1px solid #3b82f640":"1px solid transparent"}}>
+                  <div style={{fontSize:13,fontWeight:isToday?700:400,color:isSel?"#fff":isToday?"#60a5fa":"#cbd5e1"}}>{day}</div>
+                  {tasks.length>0&&(
+                    <div style={{display:"flex",justifyContent:"center",gap:2,marginTop:2}}>
+                      {tasks.slice(0,3).map(t=><div key={t.id} style={{width:5,height:5,borderRadius:"50%",background:pColor(t.priority)}}/>)}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div style={{marginTop:12,display:"flex",gap:12,flexWrap:"wrap"}}>
+            {[["high","#ef4444","Высокий"],["medium","#f97316","Средний"],["low","#22c55e","Низкий"]].map(([p,c,l])=>(
+              <div key={p} style={{display:"flex",alignItems:"center",gap:4}}>
+                <div style={{width:8,height:8,borderRadius:"50%",background:c}}/>
+                <span style={{fontSize:11,color:"#64748b"}}>{l}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Task list */}
+        <div>
+          <div style={S.card}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+              <div style={S.h2}>{listLabel}</div>
+              {selDate&&<button style={S.btn("#334155","4px 8px")} onClick={()=>setSelDate(null)}>× Сбросить</button>}
+            </div>
+            <div style={{maxHeight:260,overflowY:"auto"}}>
+              {listTasks.map(t=>(
+                <div key={t.id} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 0",borderBottom:"1px solid #334155"}}>
+                  <input type="checkbox" checked={t.done} onChange={()=>toggle(t.id)} style={{cursor:"pointer",accentColor:"#3b82f6",flexShrink:0}}/>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{fontSize:13,textDecoration:t.done?"line-through":"none",color:t.done?"#64748b":"#e2e8f0",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t.title}</div>
+                    <div style={{fontSize:11,color:"#64748b"}}>{new Date(t.date).toLocaleDateString("ru-RU",{day:"numeric",month:"short"})} · {t.cat}</div>
+                  </div>
+                  <Badge color={pColor(t.priority)}>{pLabel(t.priority)}</Badge>
+                  <button onClick={()=>del(t.id)} style={{background:"none",border:"none",color:"#475569",cursor:"pointer",flexShrink:0}}>✕</button>
+                </div>
+              ))}
+              {listTasks.length===0&&<div style={{color:"#22c55e",fontSize:13}}>Нет задач! 🎉</div>}
+            </div>
+          </div>
+
+          <div style={S.card}>
+            <div style={S.h2}>➕ Добавить задачу</div>
+            <div style={{marginBottom:8}}>
+              <input style={S.inp} placeholder="Название задачи..." value={form.title} onChange={e=>f("title")(e.target.value)}/>
+            </div>
+            <div style={S.grid(3,8)}>
+              <div>
+                <div style={S.lbl}>Дата</div>
+                <input style={S.inp} type="date" value={form.date} onChange={e=>f("date")(e.target.value)}/>
+              </div>
+              <div>
+                <div style={S.lbl}>Приоритет</div>
+                <select style={S.sel} value={form.priority} onChange={e=>f("priority")(e.target.value)}>
+                  <option value="high">🔴 Высокий</option>
+                  <option value="medium">🟡 Средний</option>
+                  <option value="low">🟢 Низкий</option>
+                </select>
+              </div>
+              <div>
+                <div style={S.lbl}>Категория</div>
+                <select style={S.sel} value={form.cat} onChange={e=>f("cat")(e.target.value)}>
+                  {["Франшиза","Маркетинг","Партнеры","HR","Финансы","Операции","Прочее"].map(c=><option key={c}>{c}</option>)}
+                </select>
+              </div>
+            </div>
+            <button style={{...S.btn(),marginTop:10}} onClick={add}>Добавить задачу</button>
+          </div>
+        </div>
+      </div>
+
+      {d.tasks.filter(t=>t.done).length>0&&(
+        <div style={{...S.card,opacity:0.6}}>
+          <div style={S.h2}>✅ Завершённые задачи ({d.tasks.filter(t=>t.done).length})</div>
+          {d.tasks.filter(t=>t.done).map(t=>(
+            <div key={t.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"6px 0",borderBottom:"1px solid #334155"}}>
+              <span style={{fontSize:13,textDecoration:"line-through",color:"#64748b"}}>{t.title}</span>
+              <div style={{display:"flex",gap:6}}>
+                <button style={S.btn("#334155","5px 10px")} onClick={()=>toggle(t.id)}>Вернуть</button>
+                <button style={S.btn("#ef4444","5px 10px")} onClick={()=>del(t.id)}>✕</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
